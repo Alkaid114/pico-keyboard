@@ -1,0 +1,20 @@
+#ifndef DEVICE_CONFIG_H_
+#define DEVICE_CONFIG_H_
+
+/* Logitech PRO Gaming Keyboard style identity (USB ID 046d:c339). */
+#define KEYBOARD_VID 0x046D
+#define KEYBOARD_PID 0xC339
+#define KEYBOARD_BCD_DEVICE 0x1201
+#define KEYBOARD_MANUFACTURER "Logitech"
+#define KEYBOARD_PRODUCT "PRO Gaming Keyboard"
+#define KEYBOARD_EP0_SIZE 8
+#define KEYBOARD_EP_INTERVAL 1
+#define KEYBOARD_MAX_POWER 250
+
+#define REPORT_ID_KEYBOARD 0x01
+#define REPORT_ID_CONFIG 0x0F
+#define REPORT_ID_STATUS 0x10
+#define REPORT_PAYLOAD_VENDOR 15u
+#define REPORT_PAYLOAD_KEYBOARD 8u
+
+#endif /* DEVICE_CONFIG_H_ */
