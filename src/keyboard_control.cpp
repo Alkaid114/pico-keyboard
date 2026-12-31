@@ -11,6 +11,7 @@ constexpr uint8_t CONTROL_ERR = 1u;
 constexpr uint16_t STATUS_LEN = 15u;
 constexpr size_t QUEUE_CAPACITY = 16u;
 constexpr size_t MAX_KEYS = 32u;
+constexpr size_t MAX_ACTIVE_KEYS = 102u;
 
 struct Key {
   uint8_t keycode;
@@ -25,6 +26,7 @@ struct Command {
 
 struct ActiveKey {
   uint8_t keycode;
+  uint8_t modifiers;
   uint32_t expires_ms;
 };
 
@@ -34,7 +36,7 @@ public:
   void task(uint32_t now_ms);
   void handle_command(uint8_t const *payload, uint16_t len);
   uint16_t status(uint8_t *payload, uint16_t maxlen) const;
-  bool take_report(uint8_t payload[8]);
+  bool take_report(uint8_t payload[REPORT_PAYLOAD_KEYBOARD]);
 
 private:
   bool commit_upload();
@@ -51,9 +53,8 @@ private:
   Command upload_{};
   uint32_t upload_received_ = 0;
   bool upload_valid_ = false;
-  std::array<ActiveKey, MAX_KEYS> active_{};
+  std::array<ActiveKey, MAX_ACTIVE_KEYS> active_{};
   size_t active_count_ = 0;
-  uint8_t modifiers_ = 0;
   bool report_dirty_ = false;
 };
 
@@ -69,7 +70,6 @@ void KeyboardController::init(uint32_t now_ms) {
   upload_valid_ = false;
   upload_received_ = 0;
   active_count_ = 0;
-  modifiers_ = 0;
   report_dirty_ = false;
   queue_.fill({});
   active_.fill({});
@@ -91,16 +91,28 @@ bool KeyboardController::commit_upload() {
 }
 
 void KeyboardController::start_next(uint32_t now_ms) {
-  if (active_count_ || !queue_count_ || report_dirty_)
+  if (!queue_count_ || report_dirty_)
     return;
   Command const &command = queue_[queue_head_];
   queue_head_ = (queue_head_ + 1u) % QUEUE_CAPACITY;
   --queue_count_;
-  active_count_ = command.count;
-  modifiers_ = command.modifiers;
   for (size_t i = 0; i < command.count; ++i) {
-    active_[i].keycode = command.keys[i].keycode;
-    active_[i].expires_ms = now_ms + command.keys[i].duration_ms;
+    uint8_t const keycode = command.keys[i].keycode;
+    uint32_t const expires_ms = now_ms + command.keys[i].duration_ms;
+    bool found = false;
+    for (size_t j = 0; j < active_count_; ++j) {
+      if (active_[j].keycode != keycode)
+        continue;
+      if (static_cast<int32_t>(expires_ms - active_[j].expires_ms) > 0)
+        active_[j].expires_ms = expires_ms;
+      active_[j].modifiers |= command.modifiers;
+      found = true;
+      break;
+    }
+    if (!found && active_count_ < MAX_ACTIVE_KEYS) {
+      active_[active_count_] = {keycode, command.modifiers, expires_ms};
+      ++active_count_;
+    }
   }
   report_dirty_ = true;
 }
@@ -111,22 +123,19 @@ void KeyboardController::task(uint32_t now_ms) {
   if (!active_count_)
     return;
 
-  std::array<ActiveKey, MAX_KEYS> remaining{};
   size_t count = 0;
   for (size_t i = 0; i < active_count_; ++i) {
-    if (static_cast<int32_t>(active_[i].expires_ms - now_ms) > 0)
-      remaining[count++] = active_[i];
+    if (static_cast<int32_t>(active_[i].expires_ms - now_ms) > 0) {
+      if (count != i)
+        active_[count] = active_[i];
+      ++count;
+    }
   }
   if (count == active_count_)
     return;
 
-  active_ = remaining;
   active_count_ = count;
   report_dirty_ = true;
-  if (!count) {
-    modifiers_ = 0;
-    start_next(now_ms);
-  }
 }
 
 bool KeyboardController::receive_part(uint8_t const *payload, uint16_t len) {
@@ -180,7 +189,6 @@ void KeyboardController::handle_command(uint8_t const *payload, uint16_t len) {
     upload_valid_ = false;
     upload_received_ = 0;
     active_count_ = 0;
-    modifiers_ = 0;
     active_.fill({});
     report_dirty_ = true;
     last_result_ = CONTROL_OK;
@@ -195,11 +203,13 @@ bool KeyboardController::take_report(uint8_t payload[REPORT_PAYLOAD_KEYBOARD]) {
   if (!report_dirty_)
     return false;
   std::memset(payload, 0, REPORT_PAYLOAD_KEYBOARD);
-  payload[0] = modifiers_;
+  uint8_t modifiers = 0;
   for (size_t i = 0; i < active_count_; ++i) {
     uint8_t const keycode = active_[i].keycode;
+    modifiers |= active_[i].modifiers;
     payload[2u + (keycode >> 3)] |= static_cast<uint8_t>(1u << (keycode & 7u));
   }
+  payload[0] = modifiers;
   report_dirty_ = false;
   return true;
 }
