@@ -293,8 +293,8 @@ def key_payloads(values: list[str]) -> list[bytes]:
     if not 0 <= modifier <= 0xFF:
         raise SystemExit("modifier must be 0..255")
     count = (len(values) - 1) // 2
-    if count > 6:
-        raise SystemExit("one command supports at most six simultaneous keys")
+    if count > 32:
+        raise SystemExit("one command supports at most 32 simultaneous keys")
     entries = []
     for symbol, duration_text in zip(values[1::2], values[2::2], strict=True):
         try:

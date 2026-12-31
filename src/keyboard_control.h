@@ -1,5 +1,7 @@
 #pragma once
 
+#include "device_config.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -12,10 +14,10 @@ enum {
 };
 
 #define KEY_STATUS_MAGIC 0xA0
-#define KEY_PROTOCOL_VERSION 3
+#define KEY_PROTOCOL_VERSION 4
 
 void keyboard_control_init(uint32_t now_ms);
 void keyboard_control_task(uint32_t now_ms);
 void keyboard_control_hid_command(uint8_t const *payload, uint16_t len);
 uint16_t keyboard_control_hid_status(uint8_t *payload, uint16_t maxlen);
-bool keyboard_control_report(uint8_t payload[8]);
+bool keyboard_control_report(uint8_t payload[REPORT_PAYLOAD_KEYBOARD]);

@@ -10,7 +10,7 @@ constexpr uint8_t CONTROL_OK = 0u;
 constexpr uint8_t CONTROL_ERR = 1u;
 constexpr uint16_t STATUS_LEN = 15u;
 constexpr size_t QUEUE_CAPACITY = 16u;
-constexpr size_t MAX_KEYS = 6u;
+constexpr size_t MAX_KEYS = 32u;
 
 struct Key {
   uint8_t keycode;
@@ -49,7 +49,7 @@ private:
   size_t queue_head_ = 0;
   size_t queue_count_ = 0;
   Command upload_{};
-  uint8_t upload_received_ = 0;
+  uint32_t upload_received_ = 0;
   bool upload_valid_ = false;
   std::array<ActiveKey, MAX_KEYS> active_{};
   size_t active_count_ = 0;
@@ -76,8 +76,11 @@ void KeyboardController::init(uint32_t now_ms) {
 }
 
 bool KeyboardController::commit_upload() {
-  if (!upload_valid_ || queue_count_ >= QUEUE_CAPACITY ||
-      upload_received_ != static_cast<uint8_t>((1u << upload_.count) - 1u))
+  if (!upload_valid_ || queue_count_ >= QUEUE_CAPACITY)
+    return false;
+  uint32_t const expected =
+      upload_.count == 32u ? 0xFFFFFFFFu : ((1u << upload_.count) - 1u);
+  if (upload_received_ != expected)
     return false;
   size_t const slot = (queue_head_ + queue_count_) % QUEUE_CAPACITY;
   queue_[slot] = upload_;
@@ -142,7 +145,7 @@ bool KeyboardController::receive_part(uint8_t const *payload, uint16_t len) {
     }
     upload_.keys[index].keycode = entry[0];
     upload_.keys[index].duration_ms = duration;
-    upload_received_ |= (uint8_t)(1u << index);
+    upload_received_ |= (1u << index);
   }
   return true;
 }
@@ -188,13 +191,15 @@ void KeyboardController::handle_command(uint8_t const *payload, uint16_t len) {
   }
 }
 
-bool KeyboardController::take_report(uint8_t payload[8]) {
+bool KeyboardController::take_report(uint8_t payload[REPORT_PAYLOAD_KEYBOARD]) {
   if (!report_dirty_)
     return false;
-  std::memset(payload, 0, 8);
+  std::memset(payload, 0, REPORT_PAYLOAD_KEYBOARD);
   payload[0] = modifiers_;
-  for (size_t i = 0; i < active_count_; ++i)
-    payload[2u + i] = active_[i].keycode;
+  for (size_t i = 0; i < active_count_; ++i) {
+    uint8_t const keycode = active_[i].keycode;
+    payload[2u + (keycode >> 3)] |= static_cast<uint8_t>(1u << (keycode & 7u));
+  }
   report_dirty_ = false;
   return true;
 }
@@ -227,6 +232,6 @@ void keyboard_control_hid_command(uint8_t const *payload, uint16_t len) {
 uint16_t keyboard_control_hid_status(uint8_t *payload, uint16_t maxlen) {
   return controller.status(payload, maxlen);
 }
-bool keyboard_control_report(uint8_t payload[8]) {
+bool keyboard_control_report(uint8_t payload[REPORT_PAYLOAD_KEYBOARD]) {
   return controller.take_report(payload);
 }
